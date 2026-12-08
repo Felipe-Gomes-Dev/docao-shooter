@@ -2,16 +2,38 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a0f0a">
+<script>
+// Celular/tablet: a tela de toque é o ponteiro principal (não vale notebook com tela de toque + mouse). ?touch=1 força, ?touch=0 desliga.
+(function () {
+  var q = location.search, on = false;
+  try { on = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches; } catch (e) {}
+  if (/[?&]touch=1/.test(q)) on = true; else if (/[?&]touch=0/.test(q)) on = false;
+  window.__touchMode = on;
+  if (on) document.documentElement.classList.add('is-touch');
+})();
+</script>
 <title>Docão Shooter</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="assets/fonts/Fredoka.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="preload" href="assets/audio/reverencia.mp3?v=faca-porcelana" as="audio">
+<link rel="stylesheet" href="style.css?v=quadro-cenario">
 <link rel="stylesheet" href="hud-death.css">
 <link rel="stylesheet" href="gunfight-hud.css">
 <link rel="stylesheet" href="acessorios.css">
 <link rel="stylesheet" href="truco.css">
 <link rel="stylesheet" href="uno.css">
-<link rel="stylesheet" href="arsenal.css?v=knife-models">
+<link rel="stylesheet" href="arsenal.css?v=faca-porcelana">
+<link rel="stylesheet" href="battlepass.css?v=passe-armas-nitidas2">
+<link rel="stylesheet" href="crate-catalog.css?v=skins-3d">
+<link rel="stylesheet" href="mobile.css?v=quadro-caixote">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
@@ -34,6 +56,16 @@
     <div id="noclipHud" class="hidden">NOCLIP</div>
     <div id="gtaHud" class="hidden"></div>
     <div id="trainInfo" class="hidden"></div>
+  </div>
+  <div id="pitBanner" class="hidden"></div>
+  <div id="pitTalk" class="hidden"></div>
+  <div id="pitCod" class="hidden" aria-live="polite">
+    <div class="pit-cod-time"><span>TEMPO</span><b id="pitCodTime">0:00.00</b></div>
+    <div id="pitCodEnemy">INIMIGOS 0/25</div>
+    <div id="pitCodCivil">CIVIS 0/5</div>
+    <div id="pitCodStars" class="pit-cod-stars"><i class="off">★</i><i class="off">★</i><i class="off">★</i></div>
+    <div id="pitCodHint" class="pit-cod-hint">T recomeça</div>
+    <div id="pitGhostHud" class="hidden"></div>
   </div>
   <div id="tl"><div id="lb"></div><div id="netbar" class="hidden"><span id="netRoom"></span> · <span id="netPing">-- ms</span><span id="netStatus"></span></div></div>
   <div id="domhud" class="hidden"><div id="domScore"><span class="tr">VERMELHO <b id="ts0">0</b></span><span class="vs">×</span><span class="tb"><b id="ts1">0</b> AZUL</span></div>
@@ -82,7 +114,7 @@
     <div id="invBoss" class="hidden"><span id="invBossName">🎃 DOCÃO ABÓBORA</span><div class="ibar"><i id="invBossFill"></i></div></div>
   <div id="invBanner" class="hidden"></div>
   <div id="invPowers" class="hidden"><div id="invSlots"></div><div class="ikeys"><kbd>G</kbd> usa · <kbd>X</kbd> troca</div></div>
-  <div id="hBar" class="hidden"><div id="hPips" class="hidden"></div><div id="hSlots"></div><div id="hShield" class="hidden"></div><span class="hkey"><kbd>L</kbd> usa o escolhido · clique usa esse</span></div>
+  <div id="hBar" class="hidden"><div id="hPips" class="hidden"></div><div id="hSlots"></div><div id="hShield" class="hidden"></div><span class="hkey"><kbd>Z</kbd> usa o escolhido · clique usa esse</span></div>
   <div id="hOffer" class="hidden"><div class="hcard"><h3>O chefão caiu</h3><p>Escolhe 1 upgrade. Ele fica com você até o fim da partida.</p><div id="hOfferCards"></div></div></div>
   <div id="hMap" class="hidden"><div class="hcard"><h3>Help do Grok</h3><p>Clica num ponto verde do mapa. O PC te leva até lá.</p><canvas id="hMapCvs" width="720" height="420"></canvas><div class="hrow"><span>verde = chão · vermelho = zumbi · ciano = você</span><button type="button" id="hMapClose">Cancelar</button></div></div></div>
   <div id="invFogArrow" class="hidden"><i>⬆</i><span>Fora da área segura! <b id="invFogDist"></b></span></div>
@@ -116,7 +148,6 @@
       <div id="saberpips"><i></i><i></i><i></i></div>
       <span id="saberc"></span><span id="saberz"></span>
     </div>
-    <div id="protmsg" class="hidden"></div>
     <div id="gear">
       <div id="slots"><span id="slot1" class="slot active"><b>1</b></span><span id="slot2" class="slot"><b>2</b></span><span id="slot3" class="slot"><b>3</b></span></div>
       <span class="gsep" aria-hidden="true"></span>
@@ -174,6 +205,7 @@
 </div>
 
 <div id="menu" class="overlay">
+  <canvas id="menuNeve" aria-hidden="true"></canvas>
   <div class="panel menu-panel">
     <header class="menu-header">
       <div class="menu-logo"><h1><img src="./assets/menu/logo-madeira-cartoon.webp" alt="Docão Shooter — Tiroteio na Fazendinha Cheers" width="760" height="380" fetchpriority="high" decoding="async"></h1></div>
@@ -203,18 +235,12 @@
           <path class="flame-body" d="M16 1c3 13 12 12 10 25 9-9 7 17-10 17C-1 43-4 29 6 17c-1 8 4 10 4 10C5 17 15 15 16 1Z"/>
           <path class="flame-heart" d="M17 23c0 6 6 8 5 13-1 7-12 7-13 0-1-4 3-7 4-10 0 5 3 6 3 6-2-4 1-6 1-9Z"/>
         </svg><img class="menu-lettering heading-lettering" src="./assets/menu/lettering-bora-pra-chapa.webp" alt="Bora pra chapa"></h2></div>
-    <label class="name-ticket"><span class="field-caption">Seu nome</span><input id="nameInput" class="nameField" maxlength="16" value="Docão" autocomplete="nickname" spellcheck="false"></label>
-    <div id="acctStrip" class="acct-strip" role="group" aria-label="Conta e ranking">
-      <span id="acctTxt" class="acct-txt">Convidado · crie uma conta para ter apelido só seu, skin guardada e ranking</span>
-      <span class="acct-btns"><button type="button" id="acctBtn">ENTRAR</button><button type="button" id="closetBtn">🧺 BRECHÓ</button><button type="button" id="rankBtn">RANKING</button><button type="button" id="eloStripBtn">ELO</button></span>
-    </div>
-    <div id="dailyPanel" class="daily-panel" aria-label="Desafios do dia"></div>
     <div class="mappick">
       <div class="label2">Mapa</div>
       <button id="mapBtn" class="mapcard current" title="Escolher mapa"><span class="thumb"></span><span class="mtxt"><b id="mapName">Arena da Fazendinha</b><small id="mapDesc"></small></span><span class="mchange">↻ TROCAR</span></button>
     </div>
     <div class="row match-options">
-      <label><span class="field-caption">Modo de jogo</span><select id="modeSel"><option value="arms">Corrida Armada (times)</option><option value="dm" selected>Mata-mata</option><option value="x1">X1 · duelo</option><option value="gf">Gunfight · rounds</option><option value="dom">Dominação (times)</option><option value="explore">Exploração</option><option value="treino">Treino · Estande do Docão</option><option value="inv">Invasão 🎃 (co-op zumbi)</option><option value="historia">Modo história · HOTMILK</option><option value="bomb">Bomba · Planta o Botijão (protótipo)</option><option value="comp" hidden>Competitivo</option><option value="hide">Docão Escondido · estilo Prop Hunt (protótipo, offline)</option></select>      </label>
+      <label><span class="field-caption">Modo de jogo</span><select id="modeSel"><option value="arms">Corrida Armada (times)</option><option value="dm" selected>Mata-mata</option><option value="x1">X1 · duelo</option><option value="gf">Gunfight · rounds</option><option value="dom">Dominação (times)</option><option value="explore">Exploração</option><option value="treino">Treino · Estande do Docão</option><option value="pocilga">Pistoleiro</option><option value="inv">Invasão 🎃 (co-op zumbi)</option><option value="historia">Modo história · HOTMILK</option><option value="bomb">Bomba · Planta o Botijão (protótipo)</option><option value="comp" hidden>Competitivo</option><option value="hide">Docão Escondido · estilo Prop Hunt (protótipo, offline)</option></select>      </label>
       <label id="gfSideLabel" class="hidden"><span class="field-caption">Formato</span>
         <select aria-label="Formato do Gunfight" id="gfSide"><option value="1">1v1</option><option value="2" selected>2v2</option><option value="3">3v3</option><option value="4">4v4</option></select>
       </label>
@@ -246,6 +272,7 @@
     <p id="botDiffNote" class="diffnote">Ceva: o Docão de sempre. A mira, a reação e o jeito de jogar mudam — a vida não.</p>
     <p id="survNote" class="diffnote hidden">Padrão: o loadout de sempre, sem loja na partida.</p>
     <div id="menuTrain" class="trainnote hidden">Treino: abre sempre no <b>Estande do Docão</b>. Os alvos não atacam e voltam em 2 s · B/N/M trocam a arma na hora · munição infinita · sem tempo.</div>
+    <div id="menuPit" class="trainnote hidden"><div class="pit-maps" id="pitMaps" role="group" aria-label="Mapa do Pistoleiro"><button type="button" data-pit-map="pocilga" class="on">Pocilga</button><button type="button" data-pit-map="granja">Granja</button></div></div>
     <div id="menuTeam" class="teampick hidden"><div class="label2">Seu time</div><div class="teamrow" id="menuTeamBtns"></div></div>
         <section id="trucoPanel" hidden aria-label="Truco Paulista">
           <img class="truco-cover" src="./assets/menu/docao-truco-capa.jpg" alt="Docão Truco, truco paulista na fazendinha">
@@ -337,6 +364,7 @@
       <b>Controles</b>
       <div>WASD mover · Mouse mirar · Espaço pular · Segurar Shift: agachar · Botão direito: mirar/zoom (com a faca: estocada)</div>
       <div>Exploração: N liga e desliga o noclip. WASD segue a mira, atravessa parede e não cai. Espaço sobe, Ctrl ou C desce, Shift acelera, a rodinha muda a velocidade. Nos outros modos o N não faz nada.</div>
+      <div>Pistoleiro: T recomeça a corrida a qualquer momento. Na chegada, R também volta pra largada.</div>
       <div>Clique atirar · R recarregar · 1 primária / 2 pistola / 3 faca (ou rodinha) · V faca rápida · I inspecionar · B dança (sem atirar até acabar)</div>
       <div>Na morte, na Bomba e entre waves a lista de classes abre na tela cheia. Na pausa, Trocar classe abre a mesma lista. 1–5 escolhe, W/S ou setas andam, U volta pra última, Espaço nasce</div>
       <div>Tampa do Tacho: clique dá a porrada · botão direito investe · no celular, um dedo golpeia e dois dedos investem</div>
@@ -354,33 +382,56 @@
         </select>
       </label>
       <label class="checkline"><input type="checkbox" data-chat-toggle checked> Mostrar chat</label>
+      <label class="checkline touch-only"><input type="checkbox" data-touch-aim checked> Assistência de mira</label>
       <div>T todos · Y time · Enter fala (vivo) · J troca a voz · Apertar = segure K, Aberto = microfone livre · Tab placar · Esc pausar</div>
     </div>
       </section>
     </div>
     <footer class="menu-footer">
-      <div class="rules" id="menuRules">Todos contra todos · vence quem fizer 20 abates ou liderar em 5 minutos</div>
+      <details id="menuDetails" class="mode-details">
+        <summary><span id="menuRulesPreview">Todos contra todos · vence quem fizer 20 abates ou liderar em 5 minutos</span><span class="details-toggle"><span class="details-more">Mais detalhes</span><span class="details-less">Menos detalhes</span><span class="details-arrow" aria-hidden="true">⌄</span></span></summary>
+        <div class="mode-details-body"><div id="pitDetails" class="hidden"><div id="pitBlurb"><b>Pistoleiro da Pocilga</b> é um circuito comprido: a disparada entra pelos fundos da sala da largada. Só a <b>Pistolinha</b>. Barriguinha de camisa vermelha cai; civil azul soma 3 s. Os alvos já nascem de pé. 3 estrelas até 0:52 sem civil, 2 até 1:06. Na chegada o jogo não pausa: <b>Esc</b> fecha o cartaz e <b>R</b> volta pra largada. <b>T</b> recomeça a qualquer momento.</div><div id="pitMenuRank"></div></div><div class="rules" id="menuRules">Todos contra todos · vence quem fizer 20 abates ou liderar em 5 minutos</div>
+        </div>
+      </details>
       <div class="playrow"><button id="playBtn"><span class="play-title"><img class="menu-lettering" src="./assets/menu/lettering-jogar.webp" alt="Jogar"></span><small>SOLO · CONTRA BOTS</small></button><button id="onlineBtn" class="online"><img class="menu-lettering" src="./assets/menu/lettering-juntar-porcada-creme.webp" alt="Juntar a porcada"><small>ONLINE</small></button></div>
     </footer>
     </div>
   </div>
-  <nav class="menu-tools" aria-label="Preferências">
-    <button type="button" class="sound-toggle" id="menuSound" aria-label="Silenciar áudio" aria-pressed="false" title="Silenciar áudio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M16 8q5 4 0 8M19 5q8 7 0 14"/></svg></button>
-    <button type="button" class="settings-cap" data-menu-view="settings" aria-controls="menu-settings" aria-expanded="false" aria-label="Ajustes" title="Ajustes"><span aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m13 2-1 5-3 1-4-2-3 5 4 3v4l-4 3 3 5 4-2 3 1 1 5h6l1-5 3-1 4 2 3-5-4-3v-4l4-3-3-5-4 2-3-1-1-5Zm3 9a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></svg></span></button>
-  </nav>
+  <div id="menuTopBar" class="menu-top-bar">
+    <nav class="menu-tools" aria-label="Preferências">
+      <button type="button" class="sound-toggle" id="menuSound" aria-label="Silenciar áudio" aria-pressed="false" title="Silenciar áudio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M16 8q5 4 0 8M19 5q8 7 0 14"/></svg></button>
+      <button type="button" class="settings-cap" data-menu-view="settings" aria-controls="menu-settings" aria-expanded="false" aria-label="Ajustes" title="Ajustes"><span aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m13 2-1 5-3 1-4-2-3 5 4 3v4l-4 3 3 5 4-2 3 1 1 5h6l1-5 3-1 4 2 3-5-4-3v-4l4-3-3-5-4 2-3-1-1-5Zm3 9a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></svg></span></button>
+    </nav>
+  </div>
+  <aside id="menuSideRail" class="menu-side-rail notice-board" aria-label="Conta, loja e progressão">
+    <section id="profileDock" class="profile-card" aria-label="Minha conta">
+      <div id="acctStrip" class="acct-strip">
+        <button type="button" id="acctBtn" class="farm-plaque account-plaque">MINHA CONTA</button>
+        <span id="acctTxt" class="acct-txt">Convidado · entre para salvar seu progresso</span>
+      </div>
+    </section>
+    <nav id="shopDock" class="shop-card" aria-label="Loja, passe e ranking">
+      <div class="shop-btns">
+        <button type="button" id="closetBtn" class="farm-plaque"><img class="farm-icon" src="./assets/menu/icon-brecho.svg" alt=""><span class="farm-label">BRECHÓ</span></button>
+        <button type="button" id="passBtn" class="farm-plaque"><img class="farm-icon" src="./assets/menu/icon-passe.svg" alt=""><span class="farm-label">PASSE</span></button>
+        <button type="button" id="rankBtn" class="farm-plaque"><img class="farm-icon" src="./assets/menu/icon-ranking.svg" alt=""><span class="farm-label">RANKING</span></button>
+      </div>
+    </nav>
+    <aside id="eloDock" class="elo-dock" aria-label="Elo competitivo">
+      <button type="button" id="compEloBtn" class="comp-elo-btn" aria-label="Seu Elo competitivo">
+        <span class="elo-brasao" id="compEloCrest" aria-hidden="true"></span>
+        <span class="comp-elo-text">
+          <span class="elo-kicker">Elo competitivo</span>
+          <b id="compEloTitle">Seu Elo</b>
+          <small id="compEloSub">Entre na conta para subir</small>
+        </span>
+        <span class="comp-elo-go">Ver</span>
+      </button>
+    </aside>
+  </aside>
+  <div id="dailyPanel" class="daily-panel" aria-label="Desafios do dia"></div>
   <aside id="loadoutDock" class="loadout-dock" aria-label="Arma padrão">
     <p class="dock-title">Arma padrão</p>
-  </aside>
-  <aside id="eloDock" class="elo-dock" aria-label="Elo competitivo">
-    <button type="button" id="compEloBtn" class="comp-elo-btn" aria-label="Seu Elo competitivo">
-      <span class="elo-brasao" id="compEloCrest" aria-hidden="true"></span>
-      <span class="comp-elo-text">
-        <span class="elo-kicker">Elo competitivo</span>
-        <b id="compEloTitle">Seu Elo</b>
-        <small id="compEloSub">Entre na conta para subir</small>
-        <span class="comp-elo-go">Ver</span>
-      </span>
-    </button>
   </aside>
   <nav class="showcase-actions" aria-label="Personagem e equipamento">
     <button type="button" class="arsenal-crate" aria-label="Arsenal" data-menu-view="arsenal" aria-controls="menu-arsenal" aria-expanded="false"><span class="plaque-surface" aria-hidden="true"></span><svg class="crate-mark" viewBox="0 0 56 57" aria-hidden="true">
@@ -451,21 +502,47 @@
 <div id="acctModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="acctTitle">
   <div class="ticket-panel">
     <h2 id="acctTitle">Comanda do Docão</h2>
+    <label class="account-name"><span>Seu nome no jogo</span><input id="nameInput" class="nameField" maxlength="16" value="Docão" autocomplete="nickname" spellcheck="false"><small id="accountNameHint">Como convidado, você pode trocar seu nome aqui.</small></label>
     <div id="acctGuest">
-      <div class="otabs"><button type="button" id="acctTabLogin" class="otab active">Entrar</button><button type="button" id="acctTabReg" class="otab">Criar conta</button></div>
+      <div class="otabs" id="acctTabs"><button type="button" id="acctTabLogin" class="otab active">Entrar</button><button type="button" id="acctTabReg" class="otab">Criar conta</button></div>
       <form id="acctForm" autocomplete="on" novalidate>
         <label>Apelido<input id="acctNick" maxlength="16" autocomplete="username" spellcheck="false"></label>
         <label>Senha<input id="acctPass" type="password" maxlength="128" autocomplete="current-password"></label>
         <label id="acctPass2Row" class="hidden">Repita a senha<input id="acctPass2" type="password" maxlength="128" autocomplete="new-password"></label>
+        <label id="acctEmailRow" class="hidden">E-mail <small>(opcional · para recuperar a senha)</small><input id="acctEmail" type="email" inputmode="email" maxlength="254" autocomplete="email" spellcheck="false"></label>
         <p class="acct-help" id="acctHelp">Entre com o apelido e a senha da sua comanda.</p>
         <div id="acctErr" class="acct-err" role="alert"></div>
         <button type="submit" id="acctSubmit" class="ticket-btn">ENTRAR</button>
       </form>
-      <p class="acct-note">Conta é <b>opcional</b>: como convidado você joga igual. Com conta, o apelido é só seu, a skin fica guardada e você aparece no ranking.</p>
+      <button type="button" id="acctForgot" class="acct-link">Esqueci minha senha</button>
+      <form id="acctForgotForm" class="hidden" autocomplete="off" novalidate>
+        <h3 class="acct-sub">Recuperar a senha</h3>
+        <label>Apelido ou e-mail<input id="acctFId" maxlength="254" autocomplete="username" spellcheck="false"></label>
+        <div id="acctFStep2" class="hidden">
+          <label>Código de 6 dígitos<input id="acctFCode" class="acct-code" inputmode="numeric" maxlength="7" autocomplete="one-time-code" spellcheck="false" placeholder="000000"></label>
+          <label>Senha nova<input id="acctFPass" type="password" maxlength="128" autocomplete="new-password"></label>
+          <label>Repita a senha nova<input id="acctFPass2" type="password" maxlength="128" autocomplete="new-password"></label>
+        </div>
+        <p class="acct-help" id="acctFMsg">Digite o apelido ou o e-mail da conta. Só dá certo se a conta tiver e-mail cadastrado.</p>
+        <div id="acctFErr" class="acct-err" role="alert"></div>
+        <button type="submit" id="acctFSend" class="ticket-btn">ENVIAR CÓDIGO</button>
+        <div class="acct-links"><button type="button" id="acctFHave" class="acct-link">Já tenho um código</button><button type="button" id="acctFResend" class="acct-link hidden">Pedir outro código</button><button type="button" id="acctFBack" class="acct-link">← Voltar</button></div>
+      </form>
+      <p class="acct-note" id="acctNote">Conta é <b>opcional</b>: como convidado você joga igual. Com conta, o apelido é só seu, a skin fica guardada e você aparece no ranking.</p>
     </div>
     <div id="acctUser" class="hidden">
       <p class="acct-hello">🐷 <b id="acctNickView"></b></p>
       <div id="acctStats" class="acct-stats"></div>
+      <div id="acctMail" class="acct-mail hidden">
+        <p id="acctMailTxt" class="acct-help"></p>
+        <button type="button" id="acctMailBtn" class="acct-link">Adicionar e-mail</button>
+        <form id="acctMailForm" class="hidden" autocomplete="off" novalidate>
+          <label>E-mail<input id="acctMailIn" type="email" inputmode="email" maxlength="254" autocomplete="email" spellcheck="false"></label>
+          <label>Senha atual<input id="acctMailPass" type="password" maxlength="128" autocomplete="current-password"></label>
+          <div id="acctMailErr" class="acct-err" role="alert"></div>
+          <button type="submit" id="acctMailSave" class="ticket-btn">SALVAR E-MAIL</button>
+        </form>
+      </div>
       <button type="button" id="acctRank" class="ticket-btn">VER RANKING</button>
       <button type="button" id="acctLogout" class="ticket-btn alt">SAIR DA CONTA</button>
     </div>
@@ -473,31 +550,143 @@
   </div>
 </div>
 
+
+<div id="acctMailModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="acctMailPopupTxt">
+  <div class="ticket-panel">
+    <h2>Comanda do Docão</h2>
+    <p id="acctMailPopupTxt" class="acct-mail-popup-txt">A Porca Véia aqui não esquece de nada... mas você esquece a senha! 🐷 Cadastra teu email pra recuperar a conta se der branco.</p>
+    <button type="button" id="acctMailPopupAdd" class="ticket-btn">Cadastrar email</button>
+    <form id="acctMailPopupForm" class="hidden" autocomplete="off" novalidate>
+      <label>E-mail<input id="acctMailPopupIn" type="email" inputmode="email" maxlength="254" autocomplete="email" spellcheck="false"></label>
+      <label>Senha atual<input id="acctMailPopupPass" type="password" maxlength="128" autocomplete="current-password"></label>
+      <div id="acctMailPopupErr" class="acct-err" role="alert"></div>
+      <button type="submit" id="acctMailPopupSave" class="ticket-btn">SALVAR E-MAIL</button>
+    </form>
+  </div>
+</div>
+
+<div id="passNewsModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="passNewsTitle">
+  <div class="ticket-panel promo-panel pass-news-panel">
+    <p class="promo-kicker" id="passNewsKicker">Temporada 1: Ano do Porco</p>
+    <h2 id="passNewsTitle">PRIMEIRO PASSE DA HISTÓRIA 🏮🐷</h2>
+    <p id="passNewsBody"></p>
+    <button type="button" id="passNewsOk" class="ticket-btn">VER O PASSE</button>
+    <button type="button" id="passNewsSkip" class="ticket-btn ghost">DEIXA PRA LÁ</button>
+  </div>
+</div>
+
+<div id="passModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="passTitle">
+  <div class="ticket-panel pass-panel">
+    <div class="pass-title-row"><h2 id="passTitle">Passe de Batalha 🏮</h2><span id="passSeason" class="pass-season">Temporada 1: Ano do Porco</span></div>
+    <div id="passGuest" class="hidden">
+      <p class="acct-note">O Passe de Batalha é de graça para quem tem <b>conta</b>: jogue online, ganhe XP e libere 30 níveis de prêmios com skins novas do Docão, skins de arma e um gesto especial no nível 30. A temporada vai até <b>05/01/2027</b>.</p>
+      <button type="button" id="passLogin" class="ticket-btn">ENTRAR / CRIAR CONTA</button>
+    </div>
+    <div id="passMain" class="hidden">
+      <p id="passOff" class="acct-note hidden">O Passe de Batalha ainda está sendo ligado no servidor. Volte daqui a pouco!</p>
+      <div id="passBody">
+        <div id="passHead" class="pass-head"></div>
+        <div class="pass-mid">
+          <div class="pass-preview"><canvas id="passCanvas" width="260" height="300" aria-label="Prévia do prêmio"></canvas><div id="passBig" class="pass-big hidden"></div></div>
+          <div id="passDetail" class="pass-detail"></div>
+        </div>
+        <div class="pass-track-wrap"><div id="passTrack" class="pass-track" aria-label="Trilha de prêmios"></div></div>
+        <div class="pass-foot"><button type="button" id="passClaimAll" class="ticket-btn">RESGATAR TUDO</button><div id="passHow" class="pass-how"></div></div>
+        <div id="passMsg" class="acct-err" role="status"></div>
+      </div>
+    </div>
+    <button type="button" id="passClose" class="ticket-btn ghost">VOLTAR</button>
+  </div>
+</div>
+
 <div id="closetModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="closetTitle">
-  <div class="ticket-panel closet-panel">
+  <div id="closetPanel" class="ticket-panel closet-panel">
     <h2 id="closetTitle">Brechó da Porca Véia 🧺</h2>
+    <button type="button" id="closetCloseBox" class="hidden" aria-label="Fechar Brechó" title="Fechar Brechó">×</button>
     <div id="closetGuest" class="hidden">
       <p class="acct-note">O Brechó da Porca Véia é para quem tem <b>conta</b>: seu visual personalizado fica salvo e você compra partes de skin com <b>Docoins 🪙</b>, que se ganham jogando e completando os desafios do dia.</p>
       <button type="button" id="closetLogin" class="ticket-btn">ENTRAR / CRIAR CONTA</button>
     </div>
     <div id="closetMain" class="closet-main hidden">
-      <div class="closet-left">
+      <div id="closetPreview" class="closet-left">
         <canvas id="closetCanvas" width="260" height="330" aria-label="Prévia 3D do visual"></canvas>
         <div class="closet-turn" aria-label="Girar a prévia"><button type="button" data-turn="-0.6" aria-label="Girar para a esquerda">◀</button><button type="button" data-turn="front">Frente</button><button type="button" data-turn="0.6" aria-label="Girar para a direita">▶</button></div>
         <div id="closetWallet" class="closet-wallet"></div>
       </div>
       <div class="closet-right">
-        <div class="otabs"><button type="button" id="closetTabLook" class="otab active">Personalizar</button><button type="button" id="closetTabShop" class="otab">Loja</button><button type="button" id="closetTabBox" class="otab">🌽 Caixote</button><button type="button" id="closetTabChal" class="otab">🎯 Desafios</button></div>
+        <div class="otabs"><button type="button" id="closetTabLook" class="otab active">Personalizar</button><button type="button" id="closetTabShop" class="otab">Loja</button><button type="button" id="closetTabBox" class="otab"><img class="crate-icon" src="assets/menu/icon-caixote.svg" alt="" width="20" height="20"> Caixotes</button><button type="button" id="closetTabChal" class="otab">🎯 Desafios</button></div>
         <div id="closetLook"></div>
         <div id="closetShop" class="hidden"></div>
-        <div id="closetBox" class="hidden"></div>
+        <div id="closetBox" class="hidden">
+          <div class="crate-layout">
+            <section class="crate-shelf" aria-labelledby="crateShelfTitle">
+              <div class="crate-balance"><img class="crate-icon" src="assets/menu/icon-caixote.svg" alt="" width="44" height="44"><strong id="crateBalance" aria-live="polite">0 caixotes</strong></div>
+              <h4 id="crateShelfTitle">Coleções disponíveis</h4>
+              <div id="crateCollections" class="crate-collections"></div>
+              <details id="crateDev" class="hidden">
+                <summary>Cenário DEV</summary>
+                <label for="crateScenario">Mochila de teste <select id="crateScenario"><option value="mixed">Coleção em andamento · 27 caixotes</option><option value="fresh">Mochila vazia · 1 caixote</option><option value="empty">Mochila vazia · 0 caixotes</option><option value="complete">Coleção completa · 3 caixotes</option></select></label>
+                <p class="closet-note">Ao trocar o cenário ou recarregar, a simulação recomeça.</p>
+              </details>
+              <details id="crateOnlineExtras" class="crate-extras hidden">
+                <summary>Mais caixotes</summary>
+                <p class="closet-note">1 grátis ao entrar, +1 por desafio e 1 compra diária por <span id="cratePrice"></span> Docoins. O dia vira à meia-noite de Brasília.</p>
+                <button type="button" id="closetBuyBox" class="ticket-btn alt"></button>
+              </details>
+            </section>
+            <section id="crateDetails" class="crate-details" aria-labelledby="crateTitle">
+              <div class="crate-hero">
+                <div class="crate-art"><img id="crateImage" alt="" width="210" height="155"></div>
+                <div class="crate-copy">
+                  <h4 id="crateTitle"></h4>
+                  <p id="crateDescription"></p>
+                  <strong id="crateProgressText" aria-live="polite"></strong>
+                  <div class="crate-progress"><progress id="crateProgress" aria-labelledby="crateProgressText"></progress><span id="cratePercent" aria-hidden="true"></span></div>
+                </div>
+              </div>
+              <div class="crate-prizes">
+                <div class="crate-prize-header">
+                  <h5 id="cratePrizesTitle"><img class="crate-icon" src="assets/menu/icon-premios-caixote.svg" alt="" width="24" height="24"> <span id="crateListTitle">Prêmios do caixote</span> <span id="cratePrizeCount"></span></h5>
+                  <div class="crate-prize-tools">
+                    <label id="crateFilterLabel" class="crate-filter" for="crateFilter">Filtrar <select id="crateFilter"><option value="all">Todas</option><option value="owned">Adquiridas</option><option value="missing">Não adquiridas</option></select></label>
+                    <button type="button" id="crateWheelToggle" class="crate-wheel-toggle" aria-controls="crateWheel" aria-expanded="false">Roletar skins</button>
+                  </div>
+                </div>
+                <div id="crateWheelSelection" class="hidden">
+                  <p class="closet-note">Troque 3 skins desta coleção por 1 da mesma coleção. O prêmio terá no mínimo a maior raridade escolhida.</p>
+                  <div id="crateWheelSlots" class="wheel-slots" aria-label="Skins escolhidas"></div>
+                </div>
+                <div id="cratePrizeRegion" class="crate-prize-region" role="region" aria-labelledby="cratePrizesTitle" tabindex="0">
+                  <div id="cratePrizeList">
+                    <ul id="cratePrizes" class="crate-grid" role="list"></ul>
+                    <p id="crateEmpty" class="crate-empty hidden" role="status"></p>
+                  </div>
+                  <div id="crateWheel" class="hidden"></div>
+                </div>
+              </div>
+              <button type="button" id="closetOpenBox" class="ticket-btn crate-open"><img class="crate-icon" src="assets/menu/icon-caixote.svg" alt="" width="37" height="37"><span id="crateOpenLabel">Abrir 1 caixote</span></button>
+              <button type="button" id="closetSpin" class="ticket-btn crate-open hidden" disabled>Girar a roleta</button>
+              <p id="crateStatus" class="acct-err" role="status"></p>
+            </section>
+          </div>
+        </div>
         <div id="closetChal" class="hidden"></div>
         <div id="closetMsg" class="acct-err" role="status"></div>
       </div>
     </div>
     <button type="button" id="closetClose" class="ticket-btn ghost">VOLTAR</button>
   </div>
-  <div id="closetReveal" class="closet-ask hidden" role="dialog" aria-modal="true" aria-labelledby="closetLootKicker">
+  <dialog id="cratePreview" class="crate-preview" aria-labelledby="cratePreviewTitle" aria-describedby="cratePreviewHint">
+    <header>
+      <div><p id="cratePreviewRarity"></p><h3 id="cratePreviewTitle"></h3></div>
+      <form method="dialog"><button type="submit" aria-label="Fechar prévia" autofocus>×</button></form>
+    </header>
+    <div id="cratePreviewStage" class="crate-preview-stage">
+      <img id="cratePreviewImage" alt="" hidden>
+    </div>
+    <p id="cratePreviewHint"></p>
+  </dialog>
+  <div id="closetReveal" class="closet-ask hidden" role="dialog" aria-modal="true" aria-labelledby="closetLootKicker" tabindex="-1">
     <div class="loot-show" id="closetLootShow">
       <div class="loot-fx" aria-hidden="true"><div class="loot-rays"></div></div>
       <p class="loot-kicker" id="closetLootKicker" aria-live="polite"></p>
@@ -526,11 +715,11 @@
 
 <div id="promoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="promoTitle">
   <div class="ticket-panel promo-panel">
-    <p class="promo-kicker" id="promoKicker">Promoção da casa</p>
-    <h2 id="promoTitle">DÉCIMO PINGOU 🐷💸</h2>
+    <p class="promo-kicker" id="promoKicker">Festa de final de ano da Cheers</p>
+    <h2 id="promoTitle">INTEGRA 🎉🐷</h2>
     <div id="promoCoins" class="promo-coins"></div>
     <p id="promoBody"></p>
-    <button type="button" id="promoOk" class="ticket-btn">VALEU, MEU 13º</button>
+    <button type="button" id="promoOk" class="ticket-btn">VALEU, INTEGRA</button>
     <button type="button" id="promoSkip" class="ticket-btn ghost hidden">DEIXA PRA LÁ</button>
   </div>
 </div>
@@ -621,6 +810,7 @@
       <p id="lobbyEloNote" class="elo-lock hidden">Competitivo: o Elo sempre conta. Sem bots, sem killstreak e sem código do chat.</p>
       <div id="lobbyLimits" class="room-limits"></div>
       <button id="startOnline">INICIAR PARTIDA</button>
+      <button type="button" id="dropAdvBtn" class="secondary hidden">Apagar jogo salvo</button>
     </div>
     <div id="lobbyWait" class="sub">Aguardando o anfitrião iniciar a partida…</div>
     <div id="lobbyStatus" class="err"></div>
@@ -635,6 +825,8 @@
       <h2>Pausa na chapa</h2>
       <nav class="pause-nav" id="pauseNav" aria-label="Ações da pausa">
         <button type="button" id="resumeBtn" class="pause-act is-focus" data-pause-act>Continuar</button>
+        <button type="button" id="pauseRestartBtn" class="pause-act hidden" data-pause-act>Reiniciar</button>
+        <button type="button" id="saveAdvBtn" class="pause-act hidden" data-pause-act>Salvar aventura</button>
         <button type="button" id="pauseClassBtn" class="pause-act hidden" data-pause-act>Trocar classe</button>
         <button type="button" id="pauseOptBtn" class="pause-act" data-pause-act>Opções</button>
         <div id="pauseClasses" class="pause-classes">
@@ -649,6 +841,7 @@
       <label class="checkline nade-voice-hl" id="pauseNadeVoice"><input type="checkbox" data-nade-voice checked> <span>🔊 Vozes da granada <small>(&quot;granada!&quot; e &quot;banana!&quot;) · tecla H</small></span></label>
       <label class="checkline"><input type="checkbox" data-reduced-anim> Animações reduzidas</label>
       <label class="checkline"><input type="checkbox" data-chat-toggle checked> Mostrar chat</label>
+      <label class="checkline touch-only"><input type="checkbox" data-touch-aim checked> Assistência de mira</label>
       <div class="invite hidden" id="pauseInvite">
         <input class="invite-link" readonly>
         <div class="invite-btns">
@@ -715,6 +908,10 @@
     <h2 id="resultTitle"></h2>
     <p id="resultDetail"></p>
   </div>
+</div>
+
+<div id="pitOver" class="overlay hidden">
+  <div id="pitCard" class="pit-card"></div>
 </div>
 
 <div id="gameover" class="overlay hidden">
@@ -822,7 +1019,8 @@
     </div>
   </div>
 </div>
-<script type="module" src="main.js"></script>
+<script type="module" src="main.js?v=passe-armas-nitidas2"></script>
+<script type="module" src="mobile.js"></script>
 <script type="module" src="truco.js"></script>
 <script type="module" src="uno.js"></script>
 </body>

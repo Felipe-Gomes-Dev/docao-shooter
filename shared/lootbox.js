@@ -4,11 +4,13 @@
 //  O 1% é o peso 1250. Sem essa faixa, Rainbow e Obsidian de faca não saíam.
 //  Top 4 do placar: 1 caixote cada quando a sala tem mais de 6 jogadores de verdade (sem bot).
 // ============================================================
-import { ITEMS, itemById } from './closet.js';
+import { ITEMS } from './closet.js';
 
 export const BOX_ID = 'safra1';
 export const BOX_NAME = 'Caixote da Primeira Safra';
 export const BOX_EMOJI = '🌽';
+export const NATAL_BOX_ID = 'natal1';
+export const NATAL_BOX_NAME = 'Caixote de Natal';
 export const BOX_PRICE = 400; // 1 caixote comprado por dia de Brasília, além do grátis e dos desafios
 export const MAP_BOX_TOP = 4; // melhores do placar que ganham caixote
 export const MAP_BOX_MIN_HUMANS = 7; // mais de 6 jogadores de verdade
@@ -20,22 +22,28 @@ export const ODDS = [
   { weight: 1250, bp: 100 },
   { weight: 2000, bp: 50 },
 ];
+export const NATAL_ODDS = [{ weight: 500, bp: 9850 }, { weight: 1250, bp: 100 }, { weight: 2000, bp: 50 }];
 export const DUPE_RATE = 0.1; // legado (não paga mais Docoin; testes/docs ainda citam a taxa)
 export const dupeCoins = (weight) => Math.max(1, Math.round((weight | 0) * DUPE_RATE));
-export const lootItems = () => ITEMS.filter((i) => i.loot && i.weight > 0);
-export const lootPool = (weight) => lootItems().filter((i) => i.weight === weight);
+export const lootItems = (collectionId = BOX_ID) => ITEMS.filter((i) => (i.loot || i.collection) && i.weight > 0 && (i.collection ?? BOX_ID) === collectionId);
+export const lootPool = (weight, collectionId = BOX_ID) => lootItems(collectionId).filter((i) => i.weight === weight);
+export function lootCollection(id = BOX_ID) {
+  if (id === BOX_ID) return { id, name: BOX_NAME, prizes: lootItems(id), odds: ODDS };
+  if (id === NATAL_BOX_ID) return { id, name: NATAL_BOX_NAME, prizes: lootItems(id), odds: NATAL_ODDS };
+  return null;
+}
 
-export function tierOf(ticket) {
+export function tierOf(ticket, odds = ODDS) {
   const n = Math.max(0, Math.min(9999, ticket | 0));
   let acc = 0;
-  for (const o of ODDS) { acc += o.bp; if (n < acc) return o.weight; }
-  return ODDS[ODDS.length - 1].weight;
+  for (const o of odds) { acc += o.bp; if (n < acc) return o.weight; }
+  return odds[odds.length - 1].weight;
 }
 
 // rng() devolve um número em [0, 1). O primeiro sorteia a faixa; o segundo, a skin dentro dela.
-export function rollBox(rng) {
-  const weight = tierOf(Math.floor(rng() * 10000));
-  const pool = lootPool(weight);
+export function rollBox(rng, collection = lootCollection()) {
+  const weight = tierOf(Math.floor(rng() * 10000), collection.odds);
+  const pool = collection.prizes.filter((item) => item.weight === weight);
   if (!pool.length) return null;
   return pool[Math.floor(rng() * pool.length)];
 }
@@ -45,13 +53,13 @@ export function rollBox(rng) {
 export const WHEEL_SIZE = 3;
 export const WHEEL_BOOST = 2;
 
-export function wheelInputs(ids) {
+export function wheelInputs(ids, prizes = lootItems()) {
   if (!Array.isArray(ids) || ids.length !== WHEEL_SIZE) return null;
   const items = [];
   for (const id of ids) {
     if (typeof id !== 'string' || id.length > 8) return null;
-    const it = itemById(id);
-    if (!it || !it.loot || !(it.weight > 0)) return null;
+    const it = prizes.find((item) => item.id === id);
+    if (!it) return null;
     items.push(it);
   }
   return items;
@@ -60,8 +68,8 @@ export function wheelInputs(ids) {
 export const wheelFloor = (items) => items.reduce((m, it) => Math.max(m, it.weight | 0), 0);
 
 // bp soma 10.000. Sem faixa acima do piso, o resultado é sempre o piso.
-export function wheelTable(floor) {
-  const tiers = ODDS.filter((o) => o.weight >= floor);
+export function wheelTable(floor, odds = ODDS) {
+  const tiers = odds.filter((o) => o.weight >= floor);
   const row = tiers.find((o) => o.weight === floor);
   if (!row) return null;
   let above = tiers.filter((o) => o.weight > floor).map((o) => ({ weight: o.weight, bp: o.bp * WHEEL_BOOST }));
@@ -76,8 +84,8 @@ export function wheelTable(floor) {
   return [{ weight: floor, bp: 10000 - used }, ...above];
 }
 
-export function wheelTier(floor, ticket) {
-  const table = wheelTable(floor);
+export function wheelTier(floor, ticket, odds = ODDS) {
+  const table = wheelTable(floor, odds);
   if (!table) return null;
   const n = Math.max(0, Math.min(9999, ticket | 0));
   let acc = 0;
@@ -85,11 +93,13 @@ export function wheelTier(floor, ticket) {
   return table[table.length - 1].weight;
 }
 
-export function rollWheel(items, rng) {
+export function rollWheel(items, rng, collection = lootCollection()) {
   const floor = wheelFloor(items);
-  const weight = wheelTier(floor, Math.floor(rng() * 10000));
+  const weights = new Set(collection.prizes.map((item) => item.weight));
+  const tiers = collection.odds.filter((tier) => weights.has(tier.weight));
+  const weight = wheelTier(floor, Math.floor(rng() * 10000), tiers);
   if (weight == null || weight < floor) return null;
-  const pool = lootPool(weight);
+  const pool = collection.prizes.filter((item) => item.weight === weight);
   if (!pool.length) return null;
   return pool[Math.floor(rng() * pool.length)];
 }

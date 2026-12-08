@@ -12,11 +12,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import { TrucoRoom } from './truco-room.js';
 import { UnoRoom } from './uno-room.js';
-export { TrucoRoom, UnoRoom };
+import { ChessRoom } from './chess-room.js';
+export { TrucoRoom, UnoRoom, ChessRoom };
 import { Game } from './game.js';
 import { SKINS } from '../../skins.js';
-import { handleAccountRoute, accountFromToken, nickRegistered, saveSkin, recordStats, recordCompElo } from './auth.js';
-import { eloTier, eloMode } from '../../shared/elo.js';
+import { handleAccountRoute, accountFromToken, nickRegistered, saveSkin, recordStats, recordCompElo, myElo } from './auth.js';
+import { eloTier, eloMode, ELO_START } from '../../shared/elo.js';
 import { equipKnife, equipSniper, equipGun } from './shop.js';
 import { knifeKind, sniperKind } from '../../shared/closet.js';
 import { cleanName, NAME_MAX } from '../../shared/names.js';
@@ -30,7 +31,7 @@ const guestName = (raw) => cleanName(Array.from(cleanName(raw)).slice(0, NAME_MA
 const newCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (url.pathname === '/' || url.pathname === '/health') return json({ ok: true, name: 'docao-shooter-server' });
@@ -84,6 +85,29 @@ export default {
       const code = unoWs[1].toUpperCase(); const stub = env.UNO_ROOMS.get(env.UNO_ROOMS.idFromName('uno:' + code));
       return stub.fetch(new Request('https://uno/ws' + url.search, { method: 'GET', headers: req.headers }));
     }
+    if (url.pathname === '/ws/xadrez') {
+      if (!env.XADREZ) return json({ error: 'Xadrez online indisponível' }, 503);
+      if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'Esperado WebSocket' }, 426);
+      const h = new Headers(req.headers);
+      h.delete('x-docao-chess'); h.delete('x-docao-proto');
+      const protos = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((x) => x.trim()).filter(Boolean);
+      const tk = protos.find((x) => x.startsWith('tk.'));
+      if (protos.includes('docao')) h.set('x-docao-proto', 'docao');
+      let nick = cleanName(url.searchParams.get('name'));
+      let acct = 0, rating = ELO_START, games = 0;
+      if (tk) {
+        const acc = await accountFromToken(env, tk.slice(3));
+        if (acc) {
+          acct = acc.id; nick = acc.nick;
+          const elo = await myElo(env, acc.id);
+          const row = elo && elo.modes && elo.modes.xadrez;
+          if (row) { rating = row.rating | 0; games = row.games | 0; }
+        }
+      }
+      h.set('x-docao-chess', JSON.stringify({ acct, nick, rating, games }));
+      const stub = env.XADREZ.get(env.XADREZ.idFromName('xadrez'));
+      return stub.fetch(new Request('https://xadrez/ws', { method: 'GET', headers: h }));
+    }
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
       let body = {}; try { body = await req.json(); } catch (e) { /* corpo vazio */ }
       for (let i = 0; i < 12; i++) {
@@ -93,7 +117,7 @@ export default {
       }
       return json({ error: 'Não deu pra gerar um código de sala' }, 503);
     }
-    const acctRes = await handleAccountRoute(req, env, url, json); if (acctRes) return acctRes;
+    const acctRes = await handleAccountRoute(req, env, url, json, ctx); if (acctRes) return acctRes;
     const m = url.pathname.match(/^\/(api\/rooms|ws)\/([A-Za-z]{4})\/?$/);
     if (m) {
       const code = m[2].toUpperCase(); const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
@@ -123,7 +147,10 @@ export class Room extends DurableObject {
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.ctx.blockConcurrencyWhile(async () => {
       const saved = await this.ctx.storage.get('room');
+      const adv = await this.ctx.storage.get('adventure');
       if (saved) this.restore(saved);
+      if (adv && adv.exp > Date.now()) { if (this.game) this.game.adventure = adv; }
+      else if (adv) await this.ctx.storage.delete('adventure');
     });
   }
   // recria o jogo depois de hibernar (lobby/fim de partida): config + jogadores ainda conectados
@@ -147,6 +174,8 @@ export class Room extends DurableObject {
       stopLoop() { if (self.loop) { clearInterval(self.loop); self.loop = null; } self.persist(); },
       saveCfg() { self.persist(); },
       stats(items) { if (self.env.DB && items.length) self.ctx.waitUntil(recordStats(self.env, items).catch((e) => console.error('stats', e && e.message))); },
+      saveAdventure(blob) { self.ctx.storage.put('adventure', blob); },
+      clearAdventure() { self.ctx.storage.delete('adventure'); },
       elo(payload) {
         if (!self.env.DB || !payload) return;
         self.ctx.waitUntil((async () => {
@@ -280,11 +309,18 @@ export class Room extends DurableObject {
     const a = ws.deserializeAttachment(); if (!a) return; ws.serializeAttachment(null);
     try { ws.close(1000, 'bye'); } catch (e) { /* já fechado */ }
     if (this.game) this.game.leave(a.id);
-    if (!this.sockets().length) { this.ctx.storage.setAlarm(Date.now() + EMPTY_TTL); this.persist(); }
+    if (!this.sockets().length) {
+      const adv = this.game && this.game.adventure;
+      if (adv && adv.exp > Date.now()) { this.ctx.storage.put('adventure', adv); this.ctx.storage.setAlarm(adv.exp); }
+      else this.ctx.storage.setAlarm(Date.now() + EMPTY_TTL);
+      this.persist();
+    }
   }
   async alarm() {
     if (this.sockets().length) return;
+    const adv = (this.game && this.game.adventure) || await this.ctx.storage.get('adventure');
+    if (adv && adv.exp > Date.now()) { await this.ctx.storage.setAlarm(adv.exp); return; }
     if (this.loop) { clearInterval(this.loop); this.loop = null; }
-    this.game = null; await this.ctx.storage.deleteAll(); // sala vazia: limpa tudo
+    this.game = null; await this.ctx.storage.deleteAll(); // sala vazia, sem aventura: limpa tudo
   }
 }

@@ -1,6 +1,9 @@
 import { addHotmilkNoite } from './maps-hotmilk-noite.js';
+import { PIT, pitPieces } from './shared/pocilga.js';
+import { GRANJA, granjaPieces } from './shared/granja.js';
 import { morroLeitao } from './favela-map.js';
 import { breezeStandoff } from './breeze-data.js';
+import { dust2 } from './dust2-data.js';
 import { DECK, ELEVATOR } from './shared/nevasca.js';
 // ============================================================
 //  MAPAS DO DOCÃO SHOOTER: só dados (geometria original).
@@ -1597,18 +1600,81 @@ addHotmilkNoite(MAPS, { B, R, building, fin, slab, crate });
   });
 }
 
+// ---------- A Pocilga: pátio, fachada, sala, escada, passarela, pulo e chegada pelos fundos da largada. ----------
+{
+  const TONE = { concrete: '#8d8a82', metal: '#d5dee6', bag: '#c6b48a', fence: '#6a5648', wood: '#8d6240', ramp: '#b5793e', snow: '#f7fbff' };
+  const boxes = pitPieces().map((p) => ({
+    b: p.b,
+    c: p.ramp ? TONE.ramp : p.floor ? (p.tone === 'metal' ? '#d5dee6' : p.tone === 'snow' ? TONE.snow : p.tone === 'wood' ? '#c4a574' : '#b7b3ac') : (TONE[p.tone] || TONE.wood),
+    ramp: p.ramp,
+    hide: p.hide || undefined,
+    door: p.door || undefined,
+  }));
+  const props = [];
+  MAPS.push({
+    id: PIT.map, name: 'Pistoleiro da Pocilga', course: true,
+    desc: 'Circuito solo de inverno: só a Pistolinha. Pátio, sala, escada, passarela, pulo e a chegada pelos fundos da largada.',
+    size: [36, 56], wallH: 3.2, wallColor: ['#8d8a82', '#6d747c'],
+    palette: DAY({
+      sky: '#24344d', fog: ['#3e5168', 55, 210],
+      hemi: ['#f2d2b0', '#1a3048', 0.72], sun: ['#ffc99a', 0.42],
+      ground: '#e7eef4', tiles: ['#f7fbff', '#d5dee8', 48, 8],
+    }),
+    weather: {
+      kind: 'snow', n: 280, fall: 3.6, wind: [0.45, 0, 0.2], top: 16, color: 0xF7FBFF, size: 0.1,
+      roofs: [[-6.6, 47.2, 20.3, 55.4, 5.35]],
+    },
+    ...fin(boxes), props,
+    spawns: [[PIT.spawn[0], PIT.spawn[1]]],
+    pickups: [],
+    showcase: [0, 0, -11.4], view: [0, 1.7, -11.4, PIT.spawnYaw, -0.5],
+  });
+}
+
+// ---------- Pistoleiro da Granja: circuito da Carabina. O nome mora em GRANJA_TITLE. ----------
+{
+  const TONE = {
+    barn: '#8d2a22', wood: '#8d6240', hay: '#d7b15a', fence: '#6a5648',
+    silo: '#c5c8cc', ramp: '#b5793e', dirt: '#a8845a', metal: '#8a9298',
+    roof: '#5c2e24', hill: '#6d8a48',
+  };
+  const boxes = granjaPieces().map((p) => ({
+    b: p.b,
+    c: p.ramp ? TONE.ramp : p.floor ? (p.tone === 'roof' ? TONE.roof : p.tone === 'hay' ? TONE.hay : p.tone === 'wood' ? '#c4a574' : '#b7b3ac') : (TONE[p.tone] || TONE.wood),
+    ramp: p.ramp,
+    hide: p.hide || undefined,
+  }));
+  MAPS.push({
+    id: GRANJA.map, name: GRANJA.title, course: true,
+    desc: 'Circuito da Carabina da Granja: galpões fechados, corredores de recarga e um campo longo visto da sacada.',
+    size: [120, 88], wallH: 5.2, wallColor: ['#6a4a32', '#5a3e2a'],
+    palette: DAY({
+      sky: '#9fd0ea', fog: ['#d5e2b8', 36, 280],
+      hemi: ['#fff2d0', '#6a8f4a', 0.85], sun: ['#ffe0a8', 1.15],
+      ground: '#a89060', tiles: ['#b59a68', '#8f7848', 18, 6],
+    }),
+    ...fin(boxes), props: [],
+    spawns: [[GRANJA.spawn[0], GRANJA.spawn[1]]],
+    pickups: [],
+    showcase: [-100, 0, 0], view: [-100, 1.7, 0, GRANJA.spawnYaw, 0],
+  });
+}
+
 // ---------- 9) Morro do Leitão: gerado em favela-map.js (rodada 3) ----------
 MAPS.push(morroLeitao());
 
 // ---------- 10) Breeze Standoff: modelo GLB (breeze-data.js; colisão no JSON, carregada à parte) ----------
 MAPS.push(breezeStandoff());
 
+// ---------- 11) Dust 2: modelo GLB (dust2-data.js; colisão no JSON, carregada à parte) ----------
+MAPS.push(dust2());
+
 export const getMap = (id) => MAPS.find((m) => m.id === id) || MAPS[0];
 // mapas jogáveis nas listas/rodízio (o Estande só abre no modo Treino; os currais do X1 só abrem no X1)
 // Modo Invasão: o Rodízio do Docão e a Fazenda Mal-Assombrada só abrem na Invasão (os outros modos continuam com os mapas de sempre)
 // Survival: HOTMILK à Noite é survivalOnly — não entra no rodízio de nenhum outro modo (shared/survival.js)
 const INV_ONLY = new Set(['rodizio', 'fazenda-assombrada']);
-export const PLAY_MAPS = MAPS.filter((m) => !m.training && !m.invasionOnly && !m.survivalOnly && !m.x1 && !INV_ONLY.has(m.id));
+export const PLAY_MAPS = MAPS.filter((m) => !m.training && !m.course && !m.invasionOnly && !m.survivalOnly && !m.x1 && !INV_ONLY.has(m.id));
 export const X1_MAPS = MAPS.filter((m) => m.x1);
 // mapas da Invasão: os dois feitos pra ela primeiro, depois os de sempre (com decoração de Halloween só nesse modo)
 // mapas do Modo Bomba: só os com sites/spawns feitos à mão (o Rodízio, que na Invasão é exclusivo, vale aqui: foi feito pra Bomba); Pátio Ferrugem é pequeno demais e o Estande é do Treino

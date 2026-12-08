@@ -271,7 +271,9 @@ São **9 mapas** pro Mata-mata, a Dominação e a Exploração, mais o **Rodízi
 
 No fim da partida, **PRÓXIMO MAPA ▸** segue a ordem da lista.
 
-**Breeze Standoff** entra no Mata-mata, Dominação, Corrida Armada, Exploração, Bomba, Competitivo, Invasão e Gunfight 3v3/4v4 (offline e online). Como o arquivo é grande (32 MB), só entra quando alguém escolhe: fica fora do Aleatório e do rodízio de próximo mapa, e baixa ao escolher (online, a sala avisa e todo mundo já vai baixando). O modelo [Breeze standoff 2](https://sketchfab.com/3d-models/breeze-standoff-2-57def7a762a04f72af794829664e0b6a) foi publicado no Sketchfab por [frostychaos144](https://sketchfab.com/frostychaos144), com [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) declarada no arquivo. A integração ajusta a escala e um material, e adiciona colisão e uma miniatura.
+**Breeze Standoff** e **Dust 2** entram no Mata-mata, Dominação, Corrida Armada, Exploração, Bomba, Competitivo, Invasão, Survival e Gunfight 3v3/4v4 (offline e online). Como são arquivos maiores (`32 MB` no Breeze e `~10 MB` na Dust 2), só entram quando alguém escolhe: ficam fora do Aleatório e do rodízio de próximo mapa, e baixam sob demanda ao escolher (online, a sala avisa e todo mundo já vai baixando).
+- O modelo [Breeze standoff 2](https://sketchfab.com/3d-models/breeze-standoff-2-57def7a762a04f72af794829664e0b6a) foi publicado no Sketchfab por [frostychaos144](https://sketchfab.com/frostychaos144), com [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) declarada no arquivo. A integração ajusta a escala e um material, e adiciona colisão e uma miniatura.
+- O modelo [De_Dust 2 with real light](https://sketchfab.com/3d-models/de-dust-2-with-real-light-4ce74cd95c584ce9b12b5ed9dc418db5) foi publicado no Sketchfab por [Neo_minigan](https://sketchfab.com/neominigan), com [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) declarada no arquivo. A integração ajusta escala/centralização e adiciona colisão voxelizada e uma miniatura.
 
 ---
 
@@ -548,8 +550,8 @@ O jogo é um site estático com módulos ES, e o Three.js já vem em `vendor/`. 
 ```bash
 git clone https://github.com/valentimm/docao-shooter.git
 cd docao-shooter
-python3 -m http.server 8124
-# abra http://localhost:8124
+npm run dev
+# abra http://127.0.0.1:8124
 ```
 
 ### Servidor online local
@@ -576,7 +578,9 @@ npx wrangler d1 migrations apply docao-contas --local
 npx wrangler dev --port 8787
 ```
 
-Ou rode `./tools/rodar-login-mac.sh`, que faz isso e sobe o site (porta 8135) e o Worker (porta 8795, mude com `SITE_PORT` e `WORKER_PORT`) de uma vez. Pra zerar as contas de teste, apague `server/.wrangler`. Ao abrir o site em `localhost` ou `127.0.0.1`, todos os visuais ficam disponíveis automaticamente, sem conta, login ou servidor de autenticação. As escolhas ficam salvas apenas neste navegador. Para testar login e inventário normais, acrescente `&devSkins=0` à URL (ou `?devSkins=0` quando não há outros parâmetros) e inicie o servidor com `DEV_UNLOCK_SKINS=0`; os itens já concedidos no banco local continuam na conta. Hosts públicos continuam usando o inventário autenticado. O `ALLOW_TEST` **não** é ligado nesse script.
+Ou rode `./tools/rodar-login-mac.sh`, que faz isso e sobe o site (porta 8135) e o Worker (porta 8795, mude com `SITE_PORT` e `WORKER_PORT`) de uma vez. Ao abrir o site em `localhost` ou `127.0.0.1`, o Arsenal e o personalizador oferecem todos os visuais sem login. Em **Brechó → Caixotes → Cenário DEV**, escolha uma coleção em andamento, uma mochila vazia com ou sem saldo, ou uma coleção completa. Abrir um caixote atualiza o saldo e a mochila simulados na memória. Trocar de cenário ou recarregar a página reinicia a simulação.
+
+Para testar login e inventário normais, acrescente `&devSkins=0` à URL (ou `?devSkins=0` quando não há outros parâmetros). O script inicia o Worker com `DEV_UNLOCK_SKINS=0` por padrão. A opção legada `DEV_UNLOCK_SKINS=1` concede itens no D1 local e os itens concedidos anteriormente continuam na conta de teste. Hosts públicos usam o inventário autenticado. O script mantém `ALLOW_TEST` desligado.
 
 Parâmetros de URL úteis:
 - `?server=` troca o servidor (o padrão está em `config.js`)

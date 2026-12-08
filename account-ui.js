@@ -2,17 +2,23 @@
 //  Telas de conta e ranking (menu): faixa "Convidado / Logado", janela de entrar/criar conta e ranking.
 //  Textos em pt-BR, estilo comanda. Não mexe no jogo: só avisa quem mudou via onAccount.
 // ============================================================
-import { DEV_LOCAL, getAccount, getToken, getStats, getChal, getElo, onAccount, onPromoGrant, register, login, logout, loadRank, loadEloRank, refreshStats } from './account.js';
+import { DEV_LOCAL, getAccount, getToken, getStats, getChal, getElo, onAccount, onPromoGrant, register, login, logout, loadRank, loadEloRank, loadPitRank, refreshStats, loadPromo, getPromo, requestReset, confirmReset, setEmail } from './account.js';
 import { nickError, passError, cleanNick } from './shared/nick.js';
+import { emailError, cleanEmail } from './shared/email.js';
 import { COIN_ICON, CURRENCY } from './shared/closet.js';
 import { BOX_PRICE } from './shared/lootbox.js';
 import { TIERS } from './shared/challenges.js';
 import { ELO_START, ELO_TIERS, ELO_MODES, eloMode, eloSummary, isMaxEloTier } from './shared/elo.js';
-import { promoActive, PROMO_ID, PROMO_COINS, PROMO_TITLE, PROMO_KICKER, PROMO_CREDIT_OK, PROMO_GUEST_OK, PROMO_GUEST_SKIP, promoCreditHtml, promoGuestHtml } from './shared/promo.js';
+import { PROMO_ID, PROMO_COINS, PROMO_BOXES, PROMO_TITLE, PROMO_KICKER, PROMO_CREDIT_OK, PROMO_GUEST_OK, PROMO_GUEST_SKIP, promoCreditHtml, promoGuestHtml, SARKAO_GIFT_ID, SARKAO_GIFT_BOXES, SARKAO_GIFT_TITLE, SARKAO_GIFT_KICKER, SARKAO_GIFT_OK, SARKAO_GIFT_TEXT } from './shared/promo.js';
+import { renderPitRank, PIT_RANK_LIMIT } from './pocilga-rank.js';
+import { GRANJA_TITLE } from './shared/granja.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const RANK_MODES = [['all', 'Geral'], ['dm', 'Mata-mata'], ['dom', 'Dominação'], ['bomb', 'Bomba'], ['inv', 'Invasão']];
+const RANK_MODES = [['all', 'Geral'], ['dm', 'Mata-mata'], ['dom', 'Dominação'], ['bomb', 'Bomba'], ['inv', 'Invasão'], ['pocilga', 'Pistoleiro da Pocilga'], ['granja', GRANJA_TITLE]];
+const pitRankMode = (id) => id === 'pocilga' || id === 'granja';
+const RANK_NOTE = 'Só contam partidas online com conta (o Treino não vale). Atualiza ao fim de cada partida.';
+const PIT_NOTE = 'Cada conta aparece uma vez, com o melhor tempo do Pistoleiro da Pocilga. Sem login, a corrida não entra.';
 let reg = false, rankMode = 'all', rankSort = 'kills', busy = false, eloPick = 'comp';
 
 // ---------- painel "Desafios do dia" no menu principal (só leitura: vem no mesmo /api/me da conta; nada é gravado) ----------
@@ -34,10 +40,10 @@ function renderDaily() {
 }
 function renderStrip(a) {
   const t = $('acctTxt'), b = $('acctBtn');
-  b.disabled = !!a?.dev;
-  if (a?.dev) { t.textContent = 'DEV local · todas as skins liberadas · sem login'; b.textContent = 'DEV LOCAL'; return; }
+  b.disabled = false;
+  if (a?.dev) { t.textContent = 'DEV local · todas as skins liberadas · sem login'; b.textContent = 'MINHA CONTA'; return; }
   if (a) { t.innerHTML = `🐷 <b>${esc(a.nick)}</b> · <span class="nw">${COIN_ICON} <b>${a.coins | 0}</b> ${CURRENCY}</span> · 🌽 <b>${a.boxes | 0}</b>`; b.textContent = 'MINHA CONTA'; }
-  else { t.textContent = 'Convidado · com conta: apelido só seu, skin guardada e ranking'; b.textContent = 'ENTRAR'; }
+  else { t.textContent = 'Convidado · entre para salvar seu progresso'; b.textContent = 'MINHA CONTA'; }
 }
 function renderUser() {
   const a = getAccount(), s = (getStats() || {}).all || { kills: 0, deaths: 0, wins: 0, matches: 0 };
@@ -49,22 +55,46 @@ function renderUser() {
 }
 function setMode(isReg) {
   reg = isReg; $('acctTabLogin').classList.toggle('active', !reg); $('acctTabReg').classList.toggle('active', reg);
-  $('acctPass2Row').classList.toggle('hidden', !reg); $('acctSubmit').textContent = reg ? 'CRIAR CONTA' : 'ENTRAR'; $('acctErr').textContent = '';
+  $('acctPass2Row').classList.toggle('hidden', !reg); $('acctEmailRow').classList.toggle('hidden', !reg); $('acctForgot').classList.toggle('hidden', reg); $('acctSubmit').textContent = reg ? 'CRIAR CONTA' : 'ENTRAR'; $('acctErr').textContent = '';
   $('acctPass').autocomplete = reg ? 'new-password' : 'current-password';
-  $('acctHelp').textContent = reg ? 'Apelido de 3 a 16 letras/números (pode ter espaço . - _). Ele fica fixo e é só seu. Senha de pelo menos 8 caracteres.' : 'Entre com o apelido e a senha da sua comanda.';
+  $('acctHelp').textContent = reg ? 'Apelido de 3 a 16 letras/números (pode ter espaço . - _). Ele fica fixo e é só seu. Senha de pelo menos 8 caracteres. O e-mail é opcional e só serve para recuperar a senha.' : 'Entre com o apelido e a senha da sua comanda.';
 }
 const guestPromoKey = () => `docao.promo.${PROMO_ID}.guest`;
 function guestPromoSeen() { try { return localStorage.getItem(guestPromoKey()) === '1'; } catch (e) { return true; } }
 function markGuestPromoSeen() { try { localStorage.setItem(guestPromoKey(), '1'); } catch (e) { /* sem storage */ } }
 function closePromo() { const m = $('promoModal'); if (m) m.classList.add('hidden'); }
-function openPromo({ guest }) {
+function promoExpires() {
+  const p = getPromo();
+  const t = p && Number(p.expiresAt);
+  return Number.isFinite(t) ? t : undefined;
+}
+function openPromo({ guest, grant } = {}) {
   const modal = $('promoModal'); if (!modal) return;
+  if (grant && grant.id === SARKAO_GIFT_ID) {
+    $('promoKicker').textContent = SARKAO_GIFT_KICKER;
+    $('promoTitle').textContent = SARKAO_GIFT_TITLE;
+    const coins = $('promoCoins');
+    coins.classList.remove('hidden');
+    coins.innerHTML = `<span class="promo-reward">🌽 <b>${SARKAO_GIFT_BOXES}</b> <small>caixote</small></span>`;
+    $('promoBody').textContent = grant.text || SARKAO_GIFT_TEXT;
+    $('promoOk').textContent = SARKAO_GIFT_OK;
+    $('promoSkip').classList.add('hidden');
+    modal.dataset.kind = 'credit';
+    modal.classList.remove('hidden');
+    $('promoOk').focus();
+    return;
+  }
   $('promoKicker').textContent = PROMO_KICKER;
   $('promoTitle').textContent = PROMO_TITLE;
   const coins = $('promoCoins');
+  const expires = promoExpires();
   if (guest) coins.classList.add('hidden');
-  else { coins.classList.remove('hidden'); coins.innerHTML = `${COIN_ICON} <b>${PROMO_COINS}</b> <small>${CURRENCY}</small>`; }
-  $('promoBody').innerHTML = guest ? promoGuestHtml() : promoCreditHtml();
+  else {
+    coins.classList.remove('hidden');
+    coins.innerHTML = `<span class="promo-reward">${COIN_ICON} <b>${PROMO_COINS}</b> <small>${CURRENCY}</small></span>`
+      + `<span class="promo-reward">🌽 <b>${PROMO_BOXES}</b> <small>caixotes</small></span>`;
+  }
+  $('promoBody').innerHTML = guest ? promoGuestHtml(PROMO_COINS, PROMO_BOXES, expires) : promoCreditHtml(PROMO_COINS, PROMO_BOXES, expires);
   $('promoOk').textContent = guest ? PROMO_GUEST_OK : PROMO_CREDIT_OK;
   $('promoSkip').textContent = PROMO_GUEST_SKIP;
   $('promoSkip').classList.toggle('hidden', !guest);
@@ -72,8 +102,10 @@ function openPromo({ guest }) {
   modal.classList.remove('hidden');
   $('promoOk').focus();
 }
-function showPromoGuestOnce() {
-  if (DEV_LOCAL || !promoActive() || getAccount() || guestPromoSeen()) return;
+async function showPromoGuestOnce() {
+  if (DEV_LOCAL || getAccount() || guestPromoSeen()) return;
+  const p = await loadPromo();
+  if (!p || !p.active || getAccount()) return;
   markGuestPromoSeen();
   openPromo({ guest: true });
 }
@@ -83,26 +115,128 @@ function onPromoOk() {
   if (guest && !getAccount()) openAcct();
 }
 
-function openAcct() { $('acctErr').textContent = ''; $('acctPass').value = ''; $('acctPass2').value = ''; renderUser(); $('acctModal').classList.remove('hidden'); if (getAccount()) refreshStats(); else $('acctNick').focus(); }
+function openAcct() { $('acctErr').textContent = ''; $('acctPass').value = ''; $('acctPass2').value = ''; setForgot(false); showMailForm(false); renderUser(); $('acctModal').classList.remove('hidden'); if (getAccount()) refreshStats(); else $('acctNick').focus(); }
 const closeAcct = () => $('acctModal').classList.add('hidden');
 
 async function submit(ev) {
   ev.preventDefault(); if (busy) return; const err = $('acctErr'); err.textContent = '';
   const nick = cleanNick($('acctNick').value), pass = $('acctPass').value;
+  const email = reg ? cleanEmail($('acctEmail').value) : '';
   if (reg) {
-    const e = nickError(nick) || passError(pass) || (pass !== $('acctPass2').value ? 'As senhas não são iguais' : null);
+    const e = nickError(nick) || passError(pass) || (pass !== $('acctPass2').value ? 'As senhas não são iguais' : null) || (email ? emailError(email) : null);
     if (e) { err.textContent = e; return; }
   } else if (!nick || !pass) { err.textContent = 'Preencha apelido e senha'; return; }
   busy = true; $('acctSubmit').disabled = true;
-  const r = await (reg ? register(nick, pass) : login(nick, pass));
+  const r = await (reg ? register(nick, pass, email) : login(nick, pass));
   busy = false; $('acctSubmit').disabled = false;
   if (r.error) { err.textContent = r.error; $('acctPass').value = ''; $('acctPass2').value = ''; return; }
-  $('acctPass').value = ''; $('acctPass2').value = ''; closeAcct();
+  $('acctPass').value = ''; $('acctPass2').value = ''; $('acctEmail').value = ''; closeAcct();
 }
 
+// ---------- "esqueci minha senha": apelido/e-mail → código de 6 dígitos no e-mail → senha nova ----------
+let fStep = 1, fBusy = false;
+function setForgot(on) {
+  for (const id of ['acctTabs', 'acctForm', 'acctNote']) $(id).classList.toggle('hidden', on);
+  $('acctForgot').classList.toggle('hidden', on || reg); $('acctForgotForm').classList.toggle('hidden', !on);
+  if (!on) return;
+  fStep = 1; $('acctFStep2').classList.add('hidden'); $('acctFHave').classList.remove('hidden'); $('acctFResend').classList.add('hidden');
+  $('acctFSend').textContent = 'ENVIAR CÓDIGO'; $('acctFErr').textContent = ''; $('acctFCode').value = ''; $('acctFPass').value = ''; $('acctFPass2').value = '';
+  $('acctFMsg').textContent = 'Digite o apelido ou o e-mail da conta. Só dá certo se a conta tiver e-mail cadastrado.';
+  $('acctFId').value = $('acctNick').value; $('acctFId').focus();
+}
+function forgotStep2(msg) {
+  fStep = 2; $('acctFStep2').classList.remove('hidden'); $('acctFHave').classList.add('hidden'); $('acctFResend').classList.remove('hidden');
+  $('acctFSend').textContent = 'TROCAR SENHA'; $('acctFMsg').textContent = msg; $('acctFCode').focus();
+}
+async function submitForgot(ev) {
+  ev.preventDefault(); if (fBusy) return; const err = $('acctFErr'); err.textContent = '';
+  const id = $('acctFId').value.trim();
+  if (!id) { err.textContent = 'Digite o apelido ou o e-mail'; return; }
+  if (id.includes('@') && emailError(id)) { err.textContent = emailError(id); return; }
+  if (fStep === 1) {
+    fBusy = true; $('acctFSend').disabled = true; const r = await requestReset(id); fBusy = false; $('acctFSend').disabled = false;
+    if (r.error) { err.textContent = r.error; return; }
+    forgotStep2(r.message || 'Se existir uma conta com e-mail cadastrado, enviamos um código de 6 dígitos. Ele vale por 15 minutos.'); return;
+  }
+  const code = $('acctFCode').value.replace(/\D/g, ''), p1 = $('acctFPass').value;
+  const e = code.length !== 6 ? 'O código tem 6 dígitos' : passError(p1) || (p1 !== $('acctFPass2').value ? 'As senhas não são iguais' : null);
+  if (e) { err.textContent = e; return; }
+  fBusy = true; $('acctFSend').disabled = true; const r = await confirmReset(id, code, p1); fBusy = false; $('acctFSend').disabled = false;
+  if (r.error) { err.textContent = r.error; return; }
+  setForgot(false); setMode(false); $('acctNick').value = r.nick || id; $('acctPass').value = '';
+  $('acctHelp').textContent = 'Senha trocada! Entre com a senha nova (os outros aparelhos precisam entrar de novo).'; $('acctPass').focus();
+}
+async function resendForgot() {
+  if (fBusy) return; const id = $('acctFId').value.trim(), err = $('acctFErr'); err.textContent = '';
+  if (!id) { err.textContent = 'Digite o apelido ou o e-mail'; return; }
+  fBusy = true; const r = await requestReset(id); fBusy = false;
+  if (r.error) err.textContent = r.error; else $('acctFMsg').textContent = 'Pedido enviado. Se a conta tiver e-mail, um código novo chega em instantes (o anterior deixa de valer).';
+}
+
+// ---------- e-mail da conta (perfil) + aviso bloqueante para quem ainda não cadastrou ----------
+const MAIL_POPUP_TXT = 'A Porca Véia aqui não esquece de nada... mas você esquece a senha! 🐷 Cadastra teu email pra recuperar a conta se der branco.';
+function showMailForm(on) {
+  const f = $('acctMailForm'); if (!f) return; f.classList.toggle('hidden', !on); $('acctMailBtn').classList.toggle('hidden', on);
+  $('acctMailErr').textContent = ''; $('acctMailPass').value = ''; if (on) { $('acctMailIn').value = ''; $('acctMailIn').focus(); }
+}
+function showPopupMailForm(on) {
+  const f = $('acctMailPopupForm'); if (!f) return;
+  f.classList.toggle('hidden', !on); $('acctMailPopupAdd').classList.toggle('hidden', on);
+  $('acctMailPopupErr').textContent = ''; $('acctMailPopupPass').value = '';
+  if (on) { $('acctMailPopupIn').value = ''; $('acctMailPopupIn').focus(); }
+}
+function renderMail() {
+  const a = getAccount(), box = $('acctMail'), pop = $('acctMailModal'); if (!box || !pop) return;
+  const none = !!a && !a.dev && a.email === null, has = !!a && !a.dev && typeof a.email === 'string' && !!a.email; // undefined = servidor ainda sem a migração: não mostra nada
+  box.classList.toggle('hidden', !(none || has));
+  if (none) { $('acctMailTxt').textContent = '📧 Sem e-mail cadastrado: se esquecer a senha, não dá para recuperar a conta.'; $('acctMailBtn').textContent = 'Adicionar e-mail'; }
+  else if (has) { $('acctMailTxt').innerHTML = `📧 E-mail da conta: <b>${esc(a.email)}</b>. Serve só para recuperar a senha.`; $('acctMailBtn').textContent = 'Trocar e-mail'; }
+  const wasHidden = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden', !none); // bloqueia o menu enquanto a conta não tiver e-mail; some sozinho depois de cadastrar
+  if (none) $('acctMailPopupTxt').textContent = MAIL_POPUP_TXT;
+  if (!none) showPopupMailForm(false);
+  else if (wasHidden) showPopupMailForm(false);
+}
+async function submitMail(ev, src = 'perfil') {
+  ev.preventDefault(); if (busy) return;
+  const fromPop = src === 'popup';
+  const err = $(fromPop ? 'acctMailPopupErr' : 'acctMailErr'); err.textContent = '';
+  const email = cleanEmail($(fromPop ? 'acctMailPopupIn' : 'acctMailIn').value);
+  const pass = $(fromPop ? 'acctMailPopupPass' : 'acctMailPass').value;
+  const save = $(fromPop ? 'acctMailPopupSave' : 'acctMailSave');
+  const e = emailError(email) || (!pass ? 'Digite sua senha atual' : null); if (e) { err.textContent = e; return; }
+  busy = true; save.disabled = true; const r = await setEmail(email, pass); busy = false; save.disabled = false;
+  if (r.error) { err.textContent = r.error; $(fromPop ? 'acctMailPopupPass' : 'acctMailPass').value = ''; return; }
+  showMailForm(false); showPopupMailForm(false); renderMail(); renderUser();
+}
+
+function rankChrome(pit) {
+  const sort = document.querySelector('#rankModal .rank-sort');
+  const note = document.querySelector('#rankModal .acct-note');
+  if (sort) sort.classList.toggle('hidden', !!pit);
+  if (note) note.textContent = pit ? PIT_NOTE : RANK_NOTE;
+}
+function pitLogged() {
+  const a = getAccount();
+  return !!(getToken() && a && !a.dev);
+}
 async function renderRank() {
   const box = $('rankBody'); box.innerHTML = '<div class="rank-empty">Carregando…</div>';
+  const asked = rankMode;
+  if (pitRankMode(asked)) {
+    rankChrome(true);
+    const data = await loadPitRank(PIT_RANK_LIMIT, asked);
+    if (rankMode !== asked) return;
+    const logged = pitLogged();
+    const nick = logged ? getAccount().nick : '';
+    const title = asked === 'granja' ? GRANJA_TITLE : 'Pistoleiro da Pocilga';
+    if (!data) { box.innerHTML = renderPitRank(null, { nick, logged, error: true, title }); return; }
+    box.innerHTML = renderPitRank(data, { nick, logged, title });
+    return;
+  }
+  rankChrome(false);
   const rows = await loadRank(rankMode, rankSort), me = getAccount();
+  if (pitRankMode(rankMode)) return;
   if (!rows) { box.innerHTML = '<div class="rank-empty">Não deu pra carregar o ranking agora.</div>'; return; }
   if (!rows.length) { box.innerHTML = '<div class="rank-empty">Ninguém no ranking ainda. Entre numa sala online com sua conta e seja o primeiro porco da lista! 🐷</div>'; return; }
   box.innerHTML = `<table><thead><tr><th>#</th><th>Apelido</th><th>Abates</th><th>Mortes</th><th>K/D</th><th>Vitórias</th></tr></thead><tbody>${rows.map((r, i) => `<tr${me && me.nick === r.nick ? ' class="me"' : ''}><td>${i + 1}</td><td>${esc(r.nick)}</td><td>${r.kills | 0}</td><td>${r.deaths | 0}</td><td>${r.deaths ? (r.kills / r.deaths).toFixed(2) : (r.kills | 0)}</td><td>${r.wins | 0}</td></tr>`).join('')}</tbody></table>`;
@@ -253,10 +387,13 @@ async function renderEloModal() {
   $('eloHero').innerHTML = logged
     ? `<div class="elo-badge">${crest}</div><div><b>${esc(meta.name)} · ${esc(t.name)}</b><span class="elo-rating">${v.rating}</span><small>${v.games | 0} partidas · ${v.wins | 0} vitórias · pico ${v.peak | v.rating}</small>${v.max ? '' : `<small>Próxima: ${esc(v.next.name)} (${v.next.min}+)</small>`}</div>`
     : `<div class="elo-badge">${crest}</div><div><b>${esc(meta.name)} · ${esc(t.name)}</b><span class="elo-rating">${ELO_START}</span><small>${a?.dev ? 'DEV local não grava Elo' : 'Entre na conta para começar a subir'}</small></div>`;
-  const eloLine = pick === 'dm'
+  const eloLine = pick === 'xadrez'
+    ? '<p><b>Elo:</b> vitória sobe, derrota desce e empate reparte. Quanto maior a diferença de elo, maior a zebra e menor o ganho de quem já era favorito.</p>'
+    : pick === 'dm'
     ? '<p><b>Elo:</b> quem termina na frente sobe mais, e ficar perto do primeiro dói menos do que tomar um banho de abates. O Elo de cada um na sala muda o tamanho disso.</p>'
     : '<p><b>Elo:</b> sobe na vitória e cai na derrota. O quanto muda depende do Elo médio do outro lado e da sua performance.</p>';
-  $('eloHow').innerHTML = `<p>${esc(meta.how)}</p>${eloLine}<p><b>Sem killstreak:</b> quando a partida vale Elo, Olho, míssil, gavião, chopper, grelha e fim da chapa ficam de fora.</p>`;
+  const streak = pick === 'xadrez' ? '' : '<p><b>Sem killstreak:</b> quando a partida vale Elo, Olho, míssil, gavião, chopper, grelha e fim da chapa ficam de fora.</p>';
+  $('eloHow').innerHTML = `<p>${esc(meta.how)}</p>${eloLine}${streak}`;
   $('eloTiers').innerHTML = ELO_TIERS.map((x) => `<div class="elo-tier${t.id === x.id ? ' on' : ''}"><div class="elo-tier-seal">${eloBrasaoHtml(x.min, ELO_SEAL[x.id], x.emoji, x.id)}</div><b>${esc(x.name)}</b><em>${x.min}+</em><small>${esc(x.blurb)}</small></div>`).join('');
   const wrap = $('eloLadderWrap'), box = $('eloLadder');
   const title = wrap && wrap.querySelector('.elo-ladder-title');
@@ -289,13 +426,21 @@ export function initAccountUI() {
   if ($('eloModes')) $('eloModes').onclick = (e) => { const b = e.target.closest('button[data-elo]'); if (!b) return; eloPick = b.dataset.elo; renderEloModal(); };
   $('acctTabLogin').onclick = () => setMode(false); $('acctTabReg').onclick = () => setMode(true);
   $('acctForm').addEventListener('submit', submit);
+  $('acctForgot').onclick = () => setForgot(true); $('acctFBack').onclick = () => setForgot(false);
+  $('acctForgotForm').addEventListener('submit', submitForgot);
+  $('acctFHave').onclick = () => forgotStep2('Digite o código que chegou no e-mail e escolha a senha nova.'); $('acctFResend').onclick = resendForgot;
+  $('acctMailBtn').onclick = () => showMailForm(true); $('acctMailForm').addEventListener('submit', (ev) => submitMail(ev, 'perfil'));
+  $('acctMailPopupAdd').onclick = () => showPopupMailForm(true);
+  $('acctMailPopupForm').addEventListener('submit', (ev) => submitMail(ev, 'popup'));
   $('acctLogout').onclick = async () => { await logout(); renderUser(); $('acctNick').focus(); };
   for (const id of ['acctModal', 'rankModal', 'eloModal', 'promoModal']) { const el = $(id); if (!el) continue; el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') el.classList.add('hidden'); }); el.addEventListener('mousedown', (e) => e.stopPropagation()); }
+  const mailPop = $('acctMailModal');
+  if (mailPop) { mailPop.addEventListener('keydown', (e) => { e.stopPropagation(); }); mailPop.addEventListener('mousedown', (e) => e.stopPropagation()); } // sem Escape, sem X, sem clique fora: só some quando a conta ganha e-mail
   $('promoOk').onclick = onPromoOk;
   $('promoSkip').onclick = closePromo;
-  onPromoGrant(() => openPromo({ guest: false }));
-  onAccount((a) => { renderStrip(a); renderUser(); renderDaily(); paintCompEloBtn(); });
-  renderStrip(getAccount()); renderDaily(); paintCompEloBtn(); setMode(false);
+  onPromoGrant((grant) => openPromo({ guest: false, grant }));
+  onAccount((a) => { renderStrip(a); renderUser(); renderMail(); renderDaily(); paintCompEloBtn(); });
+  renderStrip(getAccount()); renderMail(); renderDaily(); paintCompEloBtn(); setMode(false);
   $('dailyPanel').addEventListener('click', (e) => { if (e.target.closest('[data-daily-enter]')) openAcct(); });
   if (!DEV_LOCAL && !getToken()) showPromoGuestOnce();
   clearInterval(dailyTimer); dailyTimer = setInterval(() => { if (getAccount() && !document.getElementById('menu').classList.contains('hidden')) renderDaily(); }, 30000); // só o relógio anda (sem rede)

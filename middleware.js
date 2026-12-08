@@ -57,13 +57,17 @@ export function safeNextPath(raw, fallback = '/') {
   }
 }
 
-export function cookieHeader(token, { secure = true } = {}) {
+export function cookieHeader(token, { secure = true, now = Date.now() } = {}) {
+  // Max-Age e Expires juntos: alguns navegadores (e o fechar o app no celular)
+  // tratam cookie só com Max-Age como cookie de sessão e apagam ao fechar a aba.
+  const expires = new Date(now + MAX_AGE * 1000).toUTCString();
   const parts = [
     `${COOKIE}=${token}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
     `Max-Age=${MAX_AGE}`,
+    `Expires=${expires}`,
   ];
   if (secure) parts.push('Secure');
   return parts.join('; ');
@@ -76,6 +80,10 @@ function page({ title, body, status = 200, headers = {} }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 <style>
   :root { --ink:#2a1410; --gold:#F7A531; --cream:#fff8ec; --pink:#ff9fb6; --red:#e63946; }
   * { box-sizing: border-box; }
@@ -197,11 +205,24 @@ export function missingSecretPage() {
   });
 }
 
+const PUBLIC_ICONS = new Set([
+  '/favicon.ico',
+  '/favicon-32.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/site.webmanifest',
+]);
+
 export async function gate(request, env = process.env) {
+  const url = new URL(request.url);
+  if ((request.method === 'GET' || request.method === 'HEAD') && PUBLIC_ICONS.has(url.pathname)) {
+    return null;
+  }
+
   const secret = env?.SITE_PASSWORD ?? env?.site_password;
   if (!secret) return missingSecretPage();
 
-  const url = new URL(request.url);
   const expected = await gateToken(secret);
   const got = readCookie(request.headers.get('cookie'), COOKIE);
   if (safeEqual(got, expected)) return null;
